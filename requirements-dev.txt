@@ -1,0 +1,12 @@
+-r requirements.txt
+
+# testing
+pytest
+pytest-cov
+responses<0.24
+
+# linting
+ruff
+
+# corporate network: make requests use the Windows certificate store
+pip-system-certs
