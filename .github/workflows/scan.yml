@@ -23,13 +23,25 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.9"
-      - run: pip install -r requirements-dev.txt
-      - run: ruff check .
-      - run: python -m pytest --cov=app --cov-fail-under=80
+      - name: Check out code
+        uses: actions/checkout@v5
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+
+      - name: Create Python 3.9 environment
+        run: |
+          uv venv -p 3.9 .venv
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
+
+      - name: Install dependencies
+        run: uv pip install -r requirements-dev.txt
+
+      - name: Lint (ruff)
+        run: ruff check .
+
+      - name: Tests (pytest + coverage)
+        run: python -m pytest --cov=app --cov-report=term-missing --cov-fail-under=80
 
   scan:
     needs: test
