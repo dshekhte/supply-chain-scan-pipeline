@@ -1,0 +1,75 @@
+name: supply-chain-scan
+
+# 1. Triggers: when the pipeline runs
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: "17 5 * * 1"      # every Monday 05:17 UTC
+  workflow_dispatch:          # "Run workflow" button in the Actions tab
+
+# 2. Permissions: read-only by default (least privilege)
+permissions:
+  contents: read
+
+# 3. Settings used by the jobs
+env:
+  IMAGE_NAME: package-info
+  SEVERITY_THRESHOLD: high
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.9"
+      - run: pip install -r requirements-dev.txt
+      - run: ruff check .
+      - run: python -m pytest --cov=app --cov-fail-under=80
+
+  scan:
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write   # only this job may upload results to the Security tab
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build image
+        run: |
+          podman build -t "$IMAGE_NAME:${{ github.sha }}" .
+          podman save -o image.tar "$IMAGE_NAME:${{ github.sha }}"
+
+      - name: pip-audit (Python dependencies)
+        run: |
+          pipx install pip-audit
+          pip-audit -r requirements.txt -f json -o pip-audit.json || true
+
+      - name: Grype (whole image, fails on high and above)
+        id: grype
+        uses: anchore/scan-action@v6
+        with:
+          image: "docker-archive:image.tar"
+          severity-cutoff: ${{ env.SEVERITY_THRESHOLD }}
+          fail-build: true
+          output-format: sarif
+
+      - name: Upload results to the Security tab
+        if: always()
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: ${{ steps.grype.outputs.sarif }}
+
+      - name: Save reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: scan-reports
+          path: |
+            pip-audit.json
+            ${{ steps.grype.outputs.sarif }}
