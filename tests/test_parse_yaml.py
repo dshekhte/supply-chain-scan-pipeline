@@ -83,3 +83,8 @@ def test_parse_yaml_endpoint_bad_input(client):
             response = client.post("/parse-yaml", data="- a\n- b")
             assert response.status_code == 400
             assert "error" in response.get_json()
+
+def test_parse_yaml_endpoint_too_large(client):
+    big_body = "a: " + "x" * 70000
+    response = client.post("/parse-yaml", data=big_body)
+    assert response.status_code == 413
