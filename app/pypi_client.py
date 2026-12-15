@@ -1,4 +1,3 @@
-
 import requests
 
 
@@ -16,10 +15,10 @@ def get_package_info(name):
     # send request to pypi
     try:
         response = requests.get(url, timeout=5)
-    except requests.exceptions.Timeout:
-        raise UpstreamError("pypi timeout")
-    except requests.exceptions.RequestException:
-        raise UpstreamError("could not connect to pypi")
+    except requests.exceptions.Timeout as e:
+        raise UpstreamError("pypi timeout") from e
+    except requests.exceptions.RequestException as e:
+        raise UpstreamError("could not connect to pypi") from e
 
     # check if package exists
     if response.status_code == 404:
@@ -30,13 +29,17 @@ def get_package_info(name):
 
     try:
         data = response.json()
-    except ValueError:
-        raise UpstreamError("bad json from pypi")
+    except ValueError as e:
+        raise UpstreamError("bad json from pypi") from e
 
     info = data["info"]
+
+    # newer packages use "license_expression", older ones use "license"
+    license_name = info.get("license_expression") or info.get("license")
+
     return {
         "name": info["name"],
         "latest_version": info["version"],
         "summary": info.get("summary"),
-        "license": info.get("license"),
+        "license": license_name,
     }
