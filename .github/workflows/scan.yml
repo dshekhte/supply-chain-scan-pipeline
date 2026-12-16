@@ -54,7 +54,7 @@ jobs:
       security-events: write   # only this job may upload results to the Security tab
     env:
       JF_URL: https://dshekhte.jfrog.io
-      JF_ACCESS_TOKEN: da8175f3-8bb0-4250-9e92-d862235edf18
+      JF_ACCESS_TOKEN: b44b2c93-3aea-4797-aad0-b52a2a9868d2
     steps:
       - uses: actions/checkout@v5
 
