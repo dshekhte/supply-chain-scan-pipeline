@@ -19,6 +19,8 @@ env:
   IMAGE_NAME: package-info
   SEVERITY_THRESHOLD: high
   FAIL_BUILD: "false"
+  JF_REPO: scan-reports        # Repository Key in Artifactory
+  REPORT_DIR: reports
 
 jobs:
   test:
@@ -50,6 +52,10 @@ jobs:
     permissions:
       contents: read
       security-events: write   # only this job may upload results to the Security tab
+    env:
+      # Secrets come from: Settings -> Secrets and variables -> Actions
+      JF_URL: ${{ secrets.JF_URL }}
+      JF_ACCESS_TOKEN: ${{ secrets.JF_ACCESS_TOKEN }}
     steps:
       - uses: actions/checkout@v5
 
@@ -63,7 +69,7 @@ jobs:
           pipx install pip-audit
           pip-audit -r requirements.txt -f json -o pip-audit.json || true
           pip-audit -r requirements.txt -f markdown -o pip-audit.md || true
-          
+
       - name: Install Grype
         id: grype-bin
         uses: anchore/scan-action/download-grype@v7
@@ -110,15 +116,43 @@ jobs:
         with:
           sarif_file: grype.sarif
 
-      - name: Save reports
+      # ---------- Save reports in your Artifactory (replaces actions/upload-artifact) ----------
+      - name: Collect reports
         if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: scan-reports
-          path: |
-            pip-audit.json
-            pip-audit.json
-            pip-audit.md
-            grype-report.txt
-            grype.json
-            grype.sarif
+        run: |
+          mkdir -p "$REPORT_DIR"
+          for f in pip-audit.json pip-audit.md grype-report.txt grype.json grype.sarif; do
+            [ -f "$f" ] && cp "$f" "$REPORT_DIR/"
+          done
+          cat > "$REPORT_DIR/run-info.txt" <<EOF
+          repository: ${{ github.repository }}
+          workflow:   ${{ github.workflow }}
+          event:      ${{ github.event_name }}
+          run_number: ${{ github.run_number }}
+          run_id:     ${{ github.run_id }}
+          commit:     ${{ github.sha }}
+          ref:        ${{ github.ref_name }}
+          image:      $IMAGE_NAME:${{ github.sha }}
+          date_utc:   $(date -u +%Y-%m-%dT%H:%M:%SZ)
+          EOF
+          ls -l "$REPORT_DIR"
+
+      # Skipped automatically when secrets are not available (e.g. PRs from forks)
+      - name: Set up JFrog CLI
+        if: always() && env.JF_URL != ''
+        uses: jfrog/setup-jfrog-cli@v4
+
+      - name: Upload reports to Artifactory
+        if: always() && env.JF_URL != ''
+        run: |
+          jf rt ping
+          TARGET="$JF_REPO/${{ github.repository }}/${{ github.run_number }}/"
+          jf rt upload "$REPORT_DIR/*" "$TARGET" --flat=true \
+            --build-name="${{ github.workflow }}" --build-number="${{ github.run_number }}"
+          jf rt build-collect-env "${{ github.workflow }}" "${{ github.run_number }}"
+          jf rt build-publish     "${{ github.workflow }}" "${{ github.run_number }}"
+          {
+            echo
+            echo "### Reports saved to Artifactory"
+            echo "$JF_URL/ui/repos/tree/General/$TARGET"
+          } >> "$GITHUB_STEP_SUMMARY"
