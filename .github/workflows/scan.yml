@@ -54,7 +54,6 @@ jobs:
       security-events: write   # only this job may upload results to the Security tab
     env:
       JF_URL: https://dshekhte.jfrog.io
-      JF_ACCESS_TOKEN: b44b2c93-3aea-4797-aad0-b52a2a9868d2
     steps:
       - uses: actions/checkout@v5
 
@@ -138,8 +137,12 @@ jobs:
 
       # Skipped automatically when secrets are not available (e.g. PRs from forks)
       - name: Set up JFrog CLI
-        if: always() && env.JF_URL != ''
+        if: always()
         uses: jfrog/setup-jfrog-cli@v4
+        with:
+            oidc-provider-name: scan-report
+        #if: always() && env.JF_URL != ''
+        #uses: jfrog/setup-jfrog-cli@v4
 
       - name: Upload reports to Artifactory
         if: always() && env.JF_URL != ''
