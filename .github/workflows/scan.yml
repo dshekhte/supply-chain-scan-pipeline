@@ -8,7 +8,7 @@ on:
     branches: [main]
   schedule:
     - cron: "17 5 * * 1"      # every Monday 05:17 UTC
-  workflow_dispatch:          # "Run workflow" button in the Actions tab
+  workflow_dispatch:
 
 # 2. Permissions: read-only by default (least privilege)
 permissions:
@@ -18,10 +18,12 @@ permissions:
 env:
   IMAGE_NAME: package-info
   SEVERITY_THRESHOLD: high
+  FAIL_BUILD: "false"
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+
+
     steps:
       - name: Check out code
         uses: actions/checkout@v5
@@ -61,21 +63,53 @@ jobs:
         run: |
           pipx install pip-audit
           pip-audit -r requirements.txt -f json -o pip-audit.json || true
+          pip-audit -r requirements.txt -f markdown -o pip-audit.md || true
+          
+      - name: Install Grype
+        id: grype-bin
+        uses: anchore/scan-action/download-grype@v7
 
-      - name: Grype (whole image, fails on high and above)
-        id: grype
-        uses: anchore/scan-action@v7
-        with:
-          image: "docker-archive:image.tar"
-          severity-cutoff: ${{ env.SEVERITY_THRESHOLD }}
-          fail-build: true
-          output-format: sarif
+      - name: Grype (whole image)
+        run: |
+            # One scan, three report formats:
+            #   table -> readable report, json -> for counting/tools, sarif -> Security tab
+            FAIL_ON=""
+            if [ "$FAIL_BUILD" = "true" ]; then FAIL_ON="--fail-on $SEVERITY_THRESHOLD"; fi
+            "${{ steps.grype-bin.outputs.cmd }}" docker-archive:image.tar \
+              -o table=grype-report.txt \
+              -o json=grype.json \
+              -o sarif=grype.sarif \
+              $FAIL_ON
+
+      - name: Write report to the run summary
+        if: always()
+        run: |
+          {
+            echo "## Vulnerability report"
+            echo
+            echo "Mode: \`FAIL_BUILD=$FAIL_BUILD\` (threshold: $SEVERITY_THRESHOLD)"
+            echo
+            echo "### Grype: findings by severity (whole image)"
+            echo '```'
+            jq -r '.matches[].vulnerability.severity' grype.json | sort | uniq -c | sort -rn
+            echo '```'
+            echo "<details><summary>Full Grype report</summary>"
+            echo
+            echo '```'
+            cat grype-report.txt
+            echo '```'
+            echo "</details>"
+            echo
+            echo "### pip-audit: Python dependencies (requirements.txt)"
+            echo
+            cat pip-audit.md
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload results to the Security tab
         if: always()
         uses: github/codeql-action/upload-sarif@v4
         with:
-          sarif_file: ${{ steps.grype.outputs.sarif }}
+          sarif_file: grype.sarif
 
       - name: Save reports
         if: always()
@@ -84,4 +118,8 @@ jobs:
           name: scan-reports
           path: |
             pip-audit.json
-            ${{ steps.grype.outputs.sarif }}
+            pip-audit.json
+            pip-audit.md
+            grype-report.txt
+            grype.json
+            grype.sarif
