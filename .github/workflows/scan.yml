@@ -53,9 +53,8 @@ jobs:
       contents: read
       security-events: write   # only this job may upload results to the Security tab
     env:
-      # Secrets come from: Settings -> Secrets and variables -> Actions
-      JF_URL: ${{ secrets.JF_URL }}
-      JF_ACCESS_TOKEN: ${{ secrets.JF_ACCESS_TOKEN }}
+      JF_URL: https://dshekhte.jfrog.io
+      JF_ACCESS_TOKEN: da8175f3-8bb0-4250-9e92-d862235edf18
     steps:
       - uses: actions/checkout@v5
 
